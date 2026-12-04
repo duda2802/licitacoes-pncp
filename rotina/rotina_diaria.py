@@ -310,7 +310,8 @@ RE_CARRETINHA = re.compile(
     r"|bagagem|carga|cargas)"
     r"|^\W*(?:\d+\W*)?(?:carretas?|reboques?) (?:reboque |tipo )?(?:rodoviari\w*|leve|de carga"
     r"|aberta|fechada|furgao|bau)\b"
-    r"|^\W*(?:\d+\W*)?(?:carreta|reboque)(?: reboque)?\W*$")
+    r"|^\W*(?:\d+\W*)?(?:carreta|reboque)(?: reboque)?\W*$"
+    r"|\bcarretas? reboques?\b(?: \w+){0,5} tipo reboque carga")
 RE_NAO_CARRETINHA = re.compile(
     r"\b(?:semirreboque|semi reboque|prancha|basculante|tanque|pipa|agricol\w*|tratorizad\w*"
     r"|graneleir\w*|forrage\w*|ensiladeira|motocultivador\w*|trator\w*|pecas?|acessorios?"
@@ -319,7 +320,10 @@ RE_OBJ_CARRETINHA = re.compile(r"\b(?:carretinh\w*|carretas?|reboques?)\b")
 
 
 def eh_carretinha(item):
-    cab = " ".join(p.normalizar(item.get("descricao")).split()[:15])
+    norm = p.normalizar(item.get("descricao"))
+    cab = " ".join(norm.split()[:15])
+    if "tipo reboque carga" in cab and not p.eh_carretinha(item.get("descricao"), norm):
+        return False  # carreta de catálogo com 6 m ou mais: é implemento
     return (bool(RE_CARRETINHA.search(cab)) and not RE_NAO_CARRETINHA.search(cab)
             and not p.item_de_servico(item))
 
@@ -328,7 +332,8 @@ def carretinhas(contr, cache, achados_carretinha):
     agora_s = datetime.now().isoformat(timespec="minutes")
     cand = [c for c in contr
             if (RE_OBJ_CARRETINHA.search(p.normalizar(c.get("objetoCompra")))
-                or c.get("numeroControlePNCP") in achados_carretinha)
+                or c.get("numeroControlePNCP") in achados_carretinha
+                or c.get("numeroControlePNCP") in cache.dados)  # itens já baixados (ex.: objeto genérico)
             and (c.get("dataEncerramentoProposta") or "") >= agora_s
             and not p.RE_LOCACAO.search(p.normalizar(c.get("objetoCompra")))]
     cache.precarregar(cand)

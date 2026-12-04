@@ -681,7 +681,8 @@ RE_ITEM_FORA = re.compile(
 # no nome do item (primeiras palavras), não na especificação ("caixa de chorume")
 RE_ITEM_FORA_NOME = re.compile(
     r"\b(?:caixas?|hipoclorito|agua sanitaria|desinfetante|pimenta|livros?|balancas?"
-    r"|domestico|garfos?|plugues?|defensivos?|spray|marmibox|torneiras?|sacos?|big bag|aspirador\w*|mangueiras?|radio|lonas?|tecido|boias?|limpa ?baus?|ativado concentrado|esfregao|resfriador\w*|mantas?|destilador\w*|triciclos?|mini ?carros?|algemas?|bastoes|bastao)\b"
+    r"|domestico|garfos?|plugues?|defensivos?|spray|marmibox|torneiras?|sacos?|big bag|aspirador\w*|mangueiras?|radio|lonas?|tecido|boias?|limpa ?baus?|ativado concentrado|esfregao|resfriador\w*|mantas?|destilador\w*|triciclos?|mini ?carros?|algemas?|bastoes|bastao|porta lanterna)\b"
+    r"|\bespargidor(?:es)? (?:de )?(?:gas|agentes? quimicos?|pimenta|espuma)|\bpranchas? (?:\w+ ){0,3}(?:imobilizacao|resgate)"
     r"|^\W*reservatorios?\b|^\W*(?:escavadeira|retroescavadeira|motoniveladora|rolo compactador|pa carregadeira|carregadeira|trator de esteira|minicarregadeira)\b|^\W*agua\b|^\W*(?:gasolina|etanol|oleo diesel|diesel s\d+|arla)\b|^\W*tanques? (?:em |de )?aco inox|^\W*tanques? capacidade \d{1,2}\b(?! \d{3})|\btanques? (?:\w+ ){0,4}polietileno")
 # volume em ml: utensílio ("passadeira a vapor com tanque de água de 240 ml")
 RE_ITEM_ML = re.compile(r"\b\d+ ?ml\b")
@@ -706,13 +707,27 @@ RE_ITEM_CARRETINHA = re.compile(
     r"\bcarretinhas?\b"
     r"|\b(?:carretas?|reboques?)\b(?: \w+){0,4} (?:transporte|para|p) "
     r"(?:\w+ ){0,3}(?:embarcac|lancha|barco|bote|jet|moto|caiaque|animal|animais|equideos?|cavalos?(?! mecanico)|bovinos?)"
-    r"|\btrailers?\b(?: \w+){0,3} (?:para )?(?:transporte|equideos?|cavalos?|animal)")
+    r"|\btrailers?\b(?: \w+){0,3} (?:para )?(?:transporte|equideos?|cavalos?|animal)"
+    r"|\bcarretas? reboques?\b(?: \w+){0,5} tipo reboque carga")
+# comprimento em mm no padrão do catálogo ("comprimento: 10.500"); acima de 6 m é carreta de verdade
+RE_COMPRIMENTO_MM = re.compile(r"\bcomprimento:? ?(\d{1,2})[.]?(\d{3})\b")
+
+
+def eh_carretinha(desc_original, desc):
+    m = RE_ITEM_CARRETINHA.search(" ".join(desc.split()[:15]))
+    if not m:
+        return False
+    if "tipo reboque carga" in m.group(0):
+        c = RE_COMPRIMENTO_MM.search((desc_original or "").lower())
+        if c and int(c.group(1) + c.group(2)) >= 6000:
+            return False
+    return True
 
 
 def item_fora(item):
     desc = normalizar(item.get("descricao"))
     palavras = desc.split()
-    return bool(RE_ITEM_CARRETINHA.search(" ".join(palavras[:15])) or RE_ITEM_FORA.search(" ".join(palavras[:20]))
+    return bool(eh_carretinha(item.get("descricao"), desc) or RE_ITEM_FORA.search(" ".join(palavras[:20]))
                 or RE_ITEM_FORA_NOME.search(" ".join(palavras[:8]))
                 or RE_ITEM_OUTRO_VEICULO.search(desc)
                 or RE_ITEM_PEQUENO.search(" ".join(palavras[:10]))
