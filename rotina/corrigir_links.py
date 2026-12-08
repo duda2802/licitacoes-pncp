@@ -20,35 +20,75 @@ def chave_url(u):
     return m and (m[1], m[2], m[3])
 
 
-def religar(ws):
-    h = [c.value for c in ws[1]]
-    ic = next((i for i, x in enumerate(h) if x and "controle" in str(x).lower()), None)
-    # links por linha, agrupados pela chave do link do PNCP
-    por_chave, cols = {}, set()
-    for row in ws.iter_rows(min_row=2):
-        links = {c.column: c.hyperlink.target for c in row if c.hyperlink is not None and c.hyperlink.target}
-        cols |= set(links)
-        k = next((chave_url(u) for u in links.values() if chave_url(u)), None)
-        if k:
-            por_chave.setdefault(k, links)
-    if ic is not None:
-        for row in ws.iter_rows(min_row=2):
-            k = chave_ctl(row[ic].value)
-            if not k:
-                continue
-            links = por_chave.get(k)
-            if links is None:
-                links = {c: u for c, u in
-                         {col: row[col - 1].hyperlink and row[col - 1].hyperlink.target for col in cols}.items() if u}
-            for col in cols:
-                c = row[col - 1]
-                c.hyperlink = None
-                if col in links:
-                    c.hyperlink = Hyperlink(ref=c.coordinate, target=links[col])
+def _origens(fn):
+    """linkSistemaOrigem por chave, do download do dia (dados/<data>/contratacoes.json)."""
+    import json, pathlib
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", pathlib.Path(fn).name)
+    arq = pathlib.Path(__file__).resolve().parent.parent / "dados" / (m[1] if m else "") / "contratacoes.json"
+    out = {}
+    if m and arq.exists():
+        for c in json.load(open(arq)):
+            k = chave_ctl(c.get("numeroControlePNCP"))
+            if k:
+                out[k] = c.get("linkSistemaOrigem") or ""
+    return out
+
+
+def _origem_api(k):
+    import json, urllib.request
+    u = f"https://pncp.gov.br/api/consulta/v1/orgaos/{k[0]}/compras/{k[1]}/{k[2]}"
+    for _ in range(3):
+        try:
+            return json.load(urllib.request.urlopen(u, timeout=60)).get("linkSistemaOrigem") or ""
+        except Exception:
+            pass
+    return ""
+
+
+def religar(ws, origens):
+    """Refaz todos os links da aba a partir do nº de controle PNCP."""
+    h = [str(c.value or "") for c in ws[1]]
+    ic = next((i for i, x in enumerate(h) if "controle" in x.lower()), None)
+    if ic is None:
+        for row in ws.iter_rows():
+            for c in row:
+                if c.hyperlink is not None:
+                    c.hyperlink.ref = c.coordinate
+        return
+    ie = h.index("Edital PNCP") if "Edital PNCP" in h else None
+    io = h.index("Sistema de origem") if "Sistema de origem" in h else None
+    urls = lambda c: isinstance(c.value, str) and c.value.startswith(("http", "www."))
+    # linhas-lixo: sem dado nenhum além de URLs soltas
+    lixo = [row[0].row for row in ws.iter_rows(min_row=2)
+            if not any(c.value not in (None, "") and not urls(c) for c in row)
+            and any(urls(c) for c in row)]
+    for r in reversed(lixo):
+        ws.delete_rows(r)
     for row in ws.iter_rows():
         for c in row:
-            if c.hyperlink is not None:
-                c.hyperlink.ref = c.coordinate
+            c.hyperlink = None
+    ws._hyperlinks = []
+    fonte_link = None
+    for row in ws.iter_rows(min_row=2):
+        k = chave_ctl(row[ic].value)
+        if not k:  # linha de nota: limpa URLs soltas
+            for c in row:
+                if urls(c):
+                    c.value = None
+            continue
+        if ie is not None:
+            c = row[ie]
+            c.value = "abrir"
+            c.hyperlink = Hyperlink(ref=c.coordinate, target=f"https://pncp.gov.br/app/editais/{k[0]}/{k[1]}/{k[2]}")
+        if io is not None:
+            o = origens[k] if k in origens else _origem_api(k)
+            c = row[io]
+            if o:
+                o = o if o.startswith("http") else "https://" + o
+                c.value = "abrir"
+                c.hyperlink = Hyperlink(ref=c.coordinate, target=o)
+            else:
+                c.value = None
 
 
 def problemas(fn):
@@ -63,6 +103,14 @@ def problemas(fn):
         fora = [x for x in hl if x not in cells]
         if dup or fora:
             erros.append(f"{n}: links duplicados {dup[:5]} sem célula {fora[:5]}")
+    st = z.read("xl/styles.xml").decode()
+    bloco = lambda t: re.search(r"<%s\b.*?</%s>" % (t, t), st, re.S)[0]
+    nfont = len(re.findall(r"<font\b", bloco("fonts")))
+    nfill = len(re.findall(r"<fill\b", bloco("fills")))
+    for i, xf in enumerate(re.findall(r"<xf [^>]*>", bloco("cellXfs"))):
+        f, fl = re.search(r'fontId="(\d+)"', xf), re.search(r'fillId="(\d+)"', xf)
+        if f and int(f[1]) >= nfont or fl and int(fl[1]) >= nfill:
+            erros.append(f"estilo {i} aponta para fonte/preenchimento inexistente")
     wb = openpyxl.load_workbook(fn)
     for ws in wb.worksheets:
         h = [c.value for c in ws[1]]
@@ -80,8 +128,15 @@ def problemas(fn):
 
 def corrigir(fn):
     wb = openpyxl.load_workbook(fn)
+    # entradas da tabela de estilos que apontam para fonte/preenchimento inexistente
+    for st in wb._cell_styles:
+        if st.fontId >= len(wb._fonts):
+            st.fontId = 0
+        if st.fillId >= len(wb._fills):
+            st.fillId = 0
+    origens = _origens(fn)
     for ws in wb.worksheets:
-        religar(ws)
+        religar(ws, origens)
     wb.save(fn)
     return problemas(fn)
 
