@@ -633,6 +633,17 @@ def main():
     agora = datetime.now()
     descartados = []
     resultados = list(p.filtrar(contr, termos, agora, False, descartados, achados))
+    # edital com implemento avulso E caminhão em outro item (ex.: caçambas + caminhão
+    # poliguindaste): fica em implementos e também vai para caminhão + implemento
+    ja = {d.get("numeroControlePNCP") for d in descartados}
+    por_chave = {c.get("numeroControlePNCP"): c for c in contr}
+    re_cam = re.compile(r"^\W*caminh(ao|oes)\b")  # item que É um caminhão
+    for r in resultados:
+        k = r["numero_controle_pncp"]
+        its = cache.dados.get(k) or ()
+        if k not in ja and k in por_chave and any(
+                re_cam.match(p.normalizar(i.get("descricao")).strip()) for i in its):
+            descartados.append(por_chave[k]); ja.add(k)
     cache.salvar()
     resultados.sort(key=lambda r: r["encerramento_proposta"] or "")
     obras = sorted(p.filtrar_obras(contr, p.carregar_termos_obras(p.ARQUIVO_TERMOS_OBRAS), agora),
