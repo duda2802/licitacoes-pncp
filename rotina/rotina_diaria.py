@@ -644,6 +644,25 @@ def main():
         if k not in ja and k in por_chave and any(
                 re_cam.match(p.normalizar(i.get("descricao")).strip()) for i in its):
             descartados.append(por_chave[k]); ja.add(k)
+    # objeto genérico ("aquisição de caminhões") com o implemento só nos itens
+    # (ex.: CIPLAM/Passo Fundo: "caminhão 6x4 com caçamba")
+    re_impl = re.compile(r"\b(cacamba|basculante|bau|munck|guindaste|poliguindaste|compactador|"
+                         r"pipa|tanque|cesto|plataforma|prancha|carroceria|comboio|melosa|"
+                         r"roll.?on|brooks|coletor|guincho|furgao)")
+    chaves_res = {r["numero_controle_pncp"] for r in resultados}
+    gen = [c for c in contr if c.get("numeroControlePNCP") not in ja
+           and c.get("numeroControlePNCP") not in chaves_res
+           and re.search(r"\bcaminh", p.normalizar(c.get("objetoCompra")))
+           and p.objeto_de_compra(c.get("objetoCompra"))
+           and not p.RE_LOCACAO.search(p.normalizar(c.get("objetoCompra")))
+           and not ((f := p.parse_data(c.get("dataEncerramentoProposta"))) and f < agora)]
+    cache.precarregar(gen)
+    for c in gen:
+        for i in cache.dados.get(c.get("numeroControlePNCP")) or ():
+            d = p.normalizar(i.get("descricao")).strip()
+            if (re_cam.match(d) and re_impl.search(d) and not re.search(r"\b(usado|seminovo)", d)
+                    and not p.item_de_servico(i)):
+                descartados.append(c); ja.add(c.get("numeroControlePNCP")); break
     cache.salvar()
     resultados.sort(key=lambda r: r["encerramento_proposta"] or "")
     obras = sorted(p.filtrar_obras(contr, p.carregar_termos_obras(p.ARQUIVO_TERMOS_OBRAS), agora),
