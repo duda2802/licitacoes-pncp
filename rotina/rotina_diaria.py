@@ -41,7 +41,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parent.parent
+# horários do PNCP são de Brasília; o servidor roda em UTC
+os.environ["TZ"] = "America/Sao_Paulo"
+time.tzset()
+
+RAIZ =Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 import pncp_implementos as p  # noqa: E402
 
